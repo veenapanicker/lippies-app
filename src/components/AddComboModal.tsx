@@ -18,7 +18,10 @@ export function AddComboModal({ onAdd, onClose }: Props) {
   const [skinTone, setSkinTone] = useState<SkinTone>('medium');
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [addedBy, setAddedBy] = useState('');
+  const [detecting, setDetecting] = useState(false);
+  const [productPhotoPreview, setProductPhotoPreview] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const productFileRef = useRef<HTMLInputElement>(null);
 
   const updateProduct = (index: number, field: keyof LipProduct, value: string) => {
     setProducts((prev) =>
@@ -45,6 +48,41 @@ export function AddComboModal({ onAdd, onClose }: Props) {
       reader.onloadend = () => setPhotoPreview(reader.result as string);
       reader.readAsDataURL(file);
     }
+  };
+
+  const handleProductPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onloadend = async () => {
+      const dataUrl = reader.result as string;
+      setProductPhotoPreview(dataUrl);
+      setDetecting(true);
+
+      try {
+        const res = await fetch('/api/detect-products', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ image: dataUrl }),
+        });
+        const data = await res.json();
+
+        if (data.products?.length > 0) {
+          const detected: LipProduct[] = data.products.map((p: LipProduct) => ({
+            type: PRODUCT_TYPES.includes(p.type) ? p.type : 'lipstick',
+            brand: p.brand || '',
+            shade: p.shade || '',
+          }));
+          setProducts(detected);
+        }
+      } catch {
+        // Detection failed — user can still fill in manually
+      } finally {
+        setDetecting(false);
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -80,7 +118,7 @@ export function AddComboModal({ onAdd, onClose }: Props) {
             </button>
           </div>
 
-          {/* Photo upload */}
+          {/* Lip look photo */}
           <div
             onClick={() => fileRef.current?.click()}
             className="mb-6 aspect-video rounded-xl border-2 border-dashed border-warm-200 flex items-center justify-center cursor-pointer hover:border-rose-300 transition-colors overflow-hidden"
@@ -98,58 +136,94 @@ export function AddComboModal({ onAdd, onClose }: Props) {
             ref={fileRef}
             type="file"
             accept="image/*"
+            capture="user"
             onChange={handlePhoto}
             className="hidden"
           />
 
-          {/* Products */}
-          <div className="space-y-3 mb-6">
-            <label className="text-sm font-medium text-warm-800">Products</label>
-            {products.map((product, i) => (
-              <div key={i} className="flex gap-2">
-                <select
-                  value={product.type}
-                  onChange={(e) => updateProduct(i, 'type', e.target.value)}
-                  className="w-24 shrink-0 px-2 py-2 rounded-lg border border-warm-200 text-sm bg-white text-warm-800"
-                >
-                  {PRODUCT_TYPES.map((t) => (
-                    <option key={t} value={t}>
-                      {t.charAt(0).toUpperCase() + t.slice(1)}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  value={product.brand}
-                  onChange={(e) => updateProduct(i, 'brand', e.target.value)}
-                  placeholder="Brand"
-                  className="flex-1 px-3 py-2 rounded-lg border border-warm-200 text-sm text-warm-800 placeholder:text-warm-800/30"
-                />
-                <input
-                  value={product.shade}
-                  onChange={(e) => updateProduct(i, 'shade', e.target.value)}
-                  placeholder="Shade"
-                  className="flex-1 px-3 py-2 rounded-lg border border-warm-200 text-sm text-warm-800 placeholder:text-warm-800/30"
-                />
-                {products.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => removeProduct(i)}
-                    className="w-9 h-9 shrink-0 rounded-lg border border-warm-200 text-warm-800/40 hover:bg-rose-50 hover:text-rose-500 transition-colors text-sm"
+          {/* Product photo for auto-detect */}
+          <div className="mb-6">
+            <label className="text-sm font-medium text-warm-800 mb-2 block">Products</label>
+            <div
+              onClick={() => productFileRef.current?.click()}
+              className="mb-3 rounded-xl border-2 border-dashed border-warm-200 flex items-center justify-center cursor-pointer hover:border-rose-300 transition-colors overflow-hidden"
+            >
+              {productPhotoPreview ? (
+                <div className="relative w-full">
+                  <img src={productPhotoPreview} alt="Products" className="w-full h-32 object-cover" />
+                  {detecting && (
+                    <div className="absolute inset-0 bg-white/80 flex items-center justify-center">
+                      <div className="flex items-center gap-2 text-sm text-warm-800">
+                        <span className="inline-block w-4 h-4 border-2 border-rose-500 border-t-transparent rounded-full animate-spin" />
+                        Detecting products...
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="text-center text-warm-800/40 py-6 px-4">
+                  <p className="text-sm font-medium">snap a photo of your products</p>
+                  <p className="text-xs mt-1">we'll auto-detect brand &amp; shade</p>
+                </div>
+              )}
+            </div>
+            <input
+              ref={productFileRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={handleProductPhoto}
+              className="hidden"
+            />
+
+            {/* Product fields */}
+            <div className="space-y-3">
+              {products.map((product, i) => (
+                <div key={i} className="flex gap-2">
+                  <select
+                    value={product.type}
+                    onChange={(e) => updateProduct(i, 'type', e.target.value)}
+                    className="w-24 shrink-0 px-2 py-2 rounded-lg border border-warm-200 text-sm bg-white text-warm-800"
                   >
-                    -
-                  </button>
-                )}
-              </div>
-            ))}
-            {products.length < 5 && (
-              <button
-                type="button"
-                onClick={addProduct}
-                className="text-sm text-rose-500 font-medium hover:text-rose-600"
-              >
-                + add product
-              </button>
-            )}
+                    {PRODUCT_TYPES.map((t) => (
+                      <option key={t} value={t}>
+                        {t.charAt(0).toUpperCase() + t.slice(1)}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    value={product.brand}
+                    onChange={(e) => updateProduct(i, 'brand', e.target.value)}
+                    placeholder="Brand"
+                    className="flex-1 px-3 py-2 rounded-lg border border-warm-200 text-sm text-warm-800 placeholder:text-warm-800/30"
+                  />
+                  <input
+                    value={product.shade}
+                    onChange={(e) => updateProduct(i, 'shade', e.target.value)}
+                    placeholder="Shade"
+                    className="flex-1 px-3 py-2 rounded-lg border border-warm-200 text-sm text-warm-800 placeholder:text-warm-800/30"
+                  />
+                  {products.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => removeProduct(i)}
+                      className="w-9 h-9 shrink-0 rounded-lg border border-warm-200 text-warm-800/40 hover:bg-rose-50 hover:text-rose-500 transition-colors text-sm"
+                    >
+                      -
+                    </button>
+                  )}
+                </div>
+              ))}
+              {products.length < 5 && (
+                <button
+                  type="button"
+                  onClick={addProduct}
+                  className="text-sm text-rose-500 font-medium hover:text-rose-600"
+                >
+                  + add product
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Skin tone */}
@@ -191,7 +265,8 @@ export function AddComboModal({ onAdd, onClose }: Props) {
           {/* Submit */}
           <button
             type="submit"
-            className="w-full py-3 rounded-xl bg-rose-500 text-white font-semibold hover:bg-rose-600 transition-colors"
+            disabled={detecting}
+            className="w-full py-3 rounded-xl bg-rose-500 text-white font-semibold hover:bg-rose-600 transition-colors disabled:opacity-50"
           >
             Add combo
           </button>
